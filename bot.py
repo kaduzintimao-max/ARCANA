@@ -97,7 +97,8 @@ GUILD_ID = 1573952675240874136
 GUILD = discord.Object(id=GUILD_ID)
 
 COR_PRINCIPAL = discord.Color.from_rgb(91, 55, 145)
-COR_SECUNDARIA = discord.Color.from_rgb(170, 130, 210)
+COR_SECUNDARIA = discord.Color.from_rgb(201, 165, 91)
+COR_NOTURNA = discord.Color.from_rgb(35, 28, 57)
 COR_ERRO = discord.Color.from_rgb(190, 65, 85)
 
 
@@ -597,7 +598,7 @@ async def consultar_oraculo(
             card_embed = discord.Embed(
                 title=titulo[:256],
                 description=corpo[:4000],
-                color=COR_SECUNDARIA if "invert" not in carta["orientacao"].lower() else discord.Color.from_rgb(111, 75, 125),
+                color=COR_SECUNDARIA if "invert" not in carta["orientacao"].lower() else COR_NOTURNA,
             )
             card_embed.set_footer(text=f"ARCANA • Posição {indice + 1} de {len(cartas)}")
 
@@ -676,6 +677,17 @@ async def consultar_oraculo(
                 "para perceber onde se complementam e onde pedem equilíbrio."
             )
 
+        pontos_de_atencao = []
+        for posicao, carta in zip(posicoes, cartas):
+            trecho = carta["significado"].strip().replace("\\n", " ")
+            if trecho:
+                pontos_de_atencao.append(
+                    f"• **{posicao}:** {trecho[:190].rstrip()} "
+                )
+        if pontos_de_atencao:
+            conexao += "\\n\\n**Como os significados se aplicam às posições**\\n"
+            conexao += "\\n".join(pontos_de_atencao)
+
         invertidas = sum(
             "invert" in carta["orientacao"].lower()
             or "revers" in carta["orientacao"].lower()
@@ -698,7 +710,7 @@ async def consultar_oraculo(
                 "e escolher seus próximos passos com autonomia. O Tarot não determina "
                 "o futuro nem substitui decisões informadas."
             ),
-            color=COR_PRINCIPAL,
+            color=COR_SECUNDARIA,
         )
         fechamento.set_footer(text="ARCANA • Que a reflexão ilumine seu caminho")
         embeds.append(fechamento)
