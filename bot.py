@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from cartas import sortear_cartas, CARTAS
+from cartas import sortear_cartas
 import re
 
 BASE_IMAGENS = "https://petaloverflow.github.io/tarot-api/cards/"
@@ -606,7 +606,8 @@ async def consultar_oraculo(
             # derivado da posição e do naipe no baralho Rider-Waite hospedado.
             nome = carta["nome"].lower()
             if carta.get("naipe", "").lower() in ("arcano maior", "arcanos maiores"):
-                codigo = f"ar{indice:02d}"
+                numero = int(carta.get("numero", -1))
+                codigo = f"ar{numero:02d}" if 0 <= numero <= 21 else ""
             else:
                 prefixos = {
                     "paus": "wa", "copas": "cu",
