@@ -1,6 +1,8 @@
 
 import os
+import io
 import unicodedata
+import aiohttp
 from collections.abc import Mapping
 from typing import Any
 
@@ -256,14 +258,15 @@ def normalizar_carta(item: Any) -> dict:
     significado = obter_campo(
         item_principal,
         (
-            "significado",
-            "meaning",
-            "interpretacao",
-            "descricao",
-            "description",
-            "mensagem",
-            "texto",
+            "significado", "meaning", "interpretacao", "descricao",
+            "description", "mensagem", "texto",
         ),
+    )
+    significado_normal = obter_campo(
+        item_principal, ("normal", "upright", "em_pe", "significado_normal")
+    )
+    significado_invertido = obter_campo(
+        item_principal, ("invertida", "reversed", "reversa", "significado_invertido")
     )
 
     orientacao = obter_campo(
@@ -293,6 +296,13 @@ def normalizar_carta(item: Any) -> dict:
 
     if orientacao is None:
         orientacao = orientacao_extra
+
+    orientacao_texto = interpretar_orientacao(orientacao).lower()
+    esta_invertida = "invert" in orientacao_texto or "revers" in orientacao_texto
+    if significado is None:
+        significado = significado_invertido if esta_invertida else significado_normal
+        if significado is None:
+            significado = significado_normal or significado_invertido
 
     # Significados podem estar separados entre normal e invertido.
     if isinstance(significado, Mapping):
@@ -328,6 +338,121 @@ def normalizar_carta(item: Any) -> dict:
         "imagem": obter_campo(item_principal, ("imagem", "image", "img"), ""),
         "numero": obter_campo(item_principal, ("numero", "number", "valor"), 0),
     }
+
+
+
+
+async def baixar_imagem_discord(url: str, nome_arquivo: str):
+    """Baixa a arte e a envia como anexo, com fallback para URL externa."""
+    timeout = aiohttp.ClientTimeout(total=15, connect=7)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as sessao:
+            async with sessao.get(url) as resposta:
+                if resposta.status != 200:
+                    print(f"[IMAGEM] HTTP {resposta.status}: {url}")
+                    return None
+                dados = await resposta.read()
+                if not dados.startswith(b"\xff\xd8"):
+                    print(f"[IMAGEM] Arquivo não é JPEG: {url}")
+                    return None
+                return discord.File(io.BytesIO(dados), filename=nome_arquivo)
+    except Exception as erro:
+        print(f"[IMAGEM] Falha no download: {type(erro).__name__}: {erro}")
+        return None
+
+
+def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
+    """Relaciona a pergunta, a posição, o significado orientado e a sequência."""
+    pergunta_limpa = " ".join(pergunta.split())
+    q = pergunta_limpa.lower()
+    if re.search(r"amor|namor|relacion|crush|paix|sentimental|amizad", q):
+        tema = "nos vínculos, na reciprocidade, na comunicação e nos limites entre as pessoas"
+        conselho = "observe atitudes consistentes e converse com clareza; a tiragem não confirma o que outra pessoa sente"
+    elif re.search(r"escol|decid|devo|vale a pena|caminho|futuro|mudar|mudança", q):
+        tema = "na decisão ou direção que você está considerando"
+        conselho = "compare alternativas, consequências e o que está sob seu controle antes de decidir"
+    elif re.search(r"estud|prova|escola|faculdade|curso|trabalh|emprego|carreira|dinheiro|finance", q):
+        tema = "nos estudos, no trabalho ou na organização prática da situação"
+        conselho = "transforme a reflexão em passos realistas e observe quais hábitos e recursos pode ajustar"
+    elif re.search(r"famíl|pais|mãe|mae|pai|casa", q):
+        tema = "na dinâmica familiar ou doméstica mencionada"
+        conselho = "considere diálogo, limites respeitosos e o que pode ser conversado com segurança"
+    elif re.search(r"ansied|medo|triste|sent|emoç|emoc|confus|feliz", q):
+        tema = "no seu estado emocional e na maneira como vive essa situação"
+        conselho = "dê espaço ao que sente sem transformar uma leitura simbólica em diagnóstico ou destino"
+    else:
+        tema = "na situação específica descrita na pergunta"
+        conselho = "distinga fatos, expectativas e receios; use a leitura como reflexão, não como garantia"
+
+    palavras = []
+    for carta in cartas:
+        ks = carta.get("keywords", [])
+        if isinstance(ks, str):
+            ks = [x.strip() for x in ks.split(",") if x.strip()]
+        palavras.append([str(x).strip() for x in ks if str(x).strip()][:6])
+
+    explicacoes = []
+    for i, (carta, posicao) in enumerate(zip(cartas, posicoes)):
+        invertida = ("invert" in carta["orientacao"].lower()
+                     or "revers" in carta["orientacao"].lower())
+        polaridade = (
+            "Invertida, essa energia pode estar bloqueada, exagerada ou difícil de expressar; "
+            "o significado pede revisão e atenção ao que não está fluindo. "
+            if invertida else
+            "Na posição normal, essa energia aparece como recurso ou movimento disponível "
+            "que pode ser desenvolvido conscientemente. "
+        )
+        if i == 0:
+            ligacao = "Ela estabelece o ponto de partida e revela o primeiro aspecto a observar. "
+        else:
+            comuns = sorted({x.lower() for x in palavras[i-1]} & {x.lower() for x in palavras[i]})
+            anterior_inv = ("invert" in cartas[i-1]["orientacao"].lower()
+                            or "revers" in cartas[i-1]["orientacao"].lower())
+            if comuns:
+                ligacao = (
+                    f"Ela retoma {', '.join(comuns[:3])} de {cartas[i-1]['nome']}; "
+                    "esse tema atravessa mais de uma etapa da questão. "
+                )
+            elif invertida != anterior_inv:
+                ligacao = (
+                    f"Em contraste com {cartas[i-1]['nome']}, altera a polaridade da narrativa: "
+                    "uma possibilidade encontra resistência ou um bloqueio começa a ser revisto. "
+                )
+            else:
+                ligacao = (
+                    f"Ela amplia o que {cartas[i-1]['nome']} apresentou, acrescentando "
+                    "uma camada diferente à mesma situação. "
+                )
+        chave = ", ".join(palavras[i]) or "tema central da carta"
+        significado = carta.get("significado", "").strip()[:390]
+        explicacoes.append(
+            f"**{posicao} — {carta['nome']}**\n"
+            f"Aplicada à pergunta “{pergunta_limpa[:150]}”, esta carta fala {tema}. "
+            f"{polaridade}{ligacao}"
+            f"Os temas **{chave}** aparecem aqui assim: {significado}"
+        )
+
+    if len(cartas) == 1:
+        sintese = (
+            f"**{cartas[0]['nome']}** concentra a resposta simbólica. "
+            f"A mensagem principal é observar como essa energia se manifesta {tema}, "
+            "sem procurar uma certeza inevitável."
+        )
+    else:
+        percurso = " → ".join(
+            f"{c['nome']} ({posicoes[i].lower()})" for i, c in enumerate(cartas)
+        )
+        sintese = (
+            f"A sequência **{percurso}** forma uma narrativa: a primeira carta abre o tema, "
+            "as seguintes mostram seu desenvolvimento, os pontos de tensão e as atitudes "
+            f"possíveis. Para “{pergunta_limpa[:150]}”, o conjunto aponta {tema}, "
+            "sem determinar o resultado."
+        )
+    reflexao = (
+        f"**Conselho relacionado à pergunta:** {conselho}. "
+        "Confronte a reflexão com os fatos e mantenha autonomia sobre suas escolhas."
+    )
+    return explicacoes, sintese, reflexao
 
 
 def criar_embed_erro(mensagem: str) -> discord.Embed:
@@ -578,7 +703,10 @@ async def consultar_oraculo(
                 "Caminho possível", "Conselho"
             ]
 
-        palavras_por_carta = []
+        interpretacoes, sintese, reflexao = gerar_interpretacao_contextual(
+            pergunta, cartas, posicoes
+        )
+        arquivos_imagem = []
         for indice, carta in enumerate(cartas):
             palavras = carta.get("keywords", [])
             if isinstance(palavras, str):
@@ -591,9 +719,8 @@ async def consultar_oraculo(
                 titulo += f" ({carta['naipe']})"
 
             corpo = (
-                f"**Orientação:** {carta['orientacao']}\n"
-                f"**Palavras-chave:** {', '.join(palavras) if palavras else '—'}\n\n"
-                f"**Significado nesta posição**\n{carta['significado'][:850]}"
+                f"**Orientação:** {carta['orientacao']}\\n\\n"
+                f"{interpretacoes[indice]}"
             )
             card_embed = discord.Embed(
                 title=titulo[:256],
@@ -652,97 +779,33 @@ async def consultar_oraculo(
 
             # A mesma arte é usada nas posições normal e invertida.
             # A orientação altera a leitura, não o arquivo associado à carta.
-            card_embed.set_image(
-                url=f"{BASE_IMAGENS}{codigo}.jpg"
+            url_imagem = f"{BASE_IMAGENS}{codigo}.jpg"
+            arquivo = await baixar_imagem_discord(
+                url_imagem, f"arcana_{codigo}.jpg"
             )
+            if arquivo is not None:
+                arquivos_imagem.append(arquivo)
+                card_embed.set_image(url=f"attachment://arcana_{codigo}.jpg")
+            else:
+                card_embed.set_image(url=url_imagem)
             embeds.append(card_embed)
-
-        # Leitura conjunta: conecta a pergunta, posições, palavras-chave e polaridades.
-        todas_palavras = [
-            palavra.lower()
-            for grupo in palavras_por_carta
-            for palavra in grupo
-        ]
-        repetidas = sorted({
-            palavra for palavra in todas_palavras
-            if todas_palavras.count(palavra) > 1
-        })
-
-        if numero_cartas == 1:
-            sintese = (
-                f"A **{cartas[0]['nome']}** concentra a leitura. "
-                "Relacione o significado apresentado ao ponto da sua pergunta "
-                "que mais precisa de atenção; a carta funciona como convite à reflexão, "
-                "não como resposta inevitável."
-            )
-        elif numero_cartas == 3:
-            sintese = (
-                f"A leitura começa com **{cartas[0]['nome']}**, que descreve o cenário; "
-                f"passa por **{cartas[1]['nome']}**, que evidencia uma tensão ou influência; "
-                f"e chega a **{cartas[2]['nome']}**, que oferece uma atitude possível. "
-                "O conselho ganha sentido quando considera tanto o cenário quanto o desafio."
-            )
-        else:
-            sintese = (
-                f"**{cartas[0]['nome']}** apresenta o pano de fundo; "
-                f"**{cartas[1]['nome']}** mostra como a situação se manifesta agora; "
-                f"**{cartas[2]['nome']}** aponta o que pode dificultar o avanço; "
-                f"**{cartas[3]['nome']}** sugere um caminho a considerar; "
-                f"e **{cartas[4]['nome']}** fecha a leitura com um conselho. "
-                "A sequência deve ser lida como uma narrativa, não como previsão fixa."
-            )
-
-        if repetidas:
-            conexao = (
-                "Um tema aparece mais de uma vez — **"
-                + ", ".join(repetidas[:6])
-                + "** — reforçando esse assunto como foco de reflexão."
-            )
-        else:
-            conexao = (
-                "As cartas trazem ênfases diferentes; compare os significados "
-                "para perceber onde se complementam e onde pedem equilíbrio."
-            )
-
-        pontos_de_atencao = []
-        for posicao, carta in zip(posicoes, cartas):
-            trecho = carta["significado"].strip().replace("\\n", " ")
-            if trecho:
-                pontos_de_atencao.append(
-                    f"• **{posicao}:** {trecho[:190].rstrip()} "
-                )
-        if pontos_de_atencao:
-            conexao += "\n\n**Como os significados se aplicam às posições**\n"
-            conexao += "\n".join(pontos_de_atencao)
-
-        invertidas = sum(
-            "invert" in carta["orientacao"].lower()
-            or "revers" in carta["orientacao"].lower()
-            for carta in cartas
-        )
-        if invertidas:
-            conexao += (
-                f" {invertidas} carta(s) saiu(íram) invertida(s), "
-                "o que nesta leitura destaca bloqueios, excessos ou aspectos "
-                "que merecem ser revistos."
-            )
 
         fechamento = discord.Embed(
             title="✧ Síntese da leitura",
             description=(
-                f"**Interpretação contextual**\n{sintese}\n\n"
-                f"**Conexão entre as cartas**\n{conexao}\n\n"
-                "**Conselho do ARCANA**\n"
-                "Use os símbolos para organizar seus pensamentos, observar alternativas "
-                "e escolher seus próximos passos com autonomia. O Tarot não determina "
-                "o futuro nem substitui decisões informadas."
+                f"**Interpretação da tiragem**\n{sintese}\n\n"
+                f"{reflexao}\n\n"
+                "O Tarot é uma ferramenta simbólica de reflexão, não uma previsão garantida."
             ),
             color=COR_SECUNDARIA,
         )
         fechamento.set_footer(text="ARCANA • Que a reflexão ilumine seu caminho")
         embeds.append(fechamento)
 
-        await interaction.followup.send(embeds=embeds)
+        if arquivos_imagem:
+            await interaction.followup.send(embeds=embeds, files=arquivos_imagem)
+        else:
+            await interaction.followup.send(embeds=embeds)
 
     except Exception as erro:
         print(
