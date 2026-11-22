@@ -602,32 +602,59 @@ async def consultar_oraculo(
             )
             card_embed.set_footer(text=f"ARCANA • Posição {indice + 1} de {len(cartas)}")
 
-            # Os nomes de imagem locais em cartas.py são identificadores próprios,
-            # não nomes de ficheiro do serviço de imagens. O código da imagem é
-            # derivado da posição e do naipe no baralho Rider-Waite hospedado.
-            nome = carta["nome"].lower()
-            if carta.get("naipe", "").lower() in ("arcano maior", "arcanos maiores"):
+            # O serviço usa códigos próprios para cada carta:
+            # Arcanos Maiores: ar00..ar21.
+            # Arcanos Menores: naipe + ac, 02..10, pa, kn, qu ou ki.
+            # O Ás NÃO é "01" e as figuras NÃO são numeradas de 11 a 14.
+            naipe = unicodedata.normalize(
+                "NFKD", carta.get("naipe", "")
+            ).encode("ascii", "ignore").decode("ascii").strip().lower()
+
+            try:
                 numero = int(carta.get("numero", -1))
-                codigo = f"ar{numero:02d}" if 0 <= numero <= 21 else ""
+            except (TypeError, ValueError):
+                numero = -1
+
+            if naipe in ("arcano maior", "arcanos maiores") and 0 <= numero <= 21:
+                codigo = f"ar{numero:02d}"
             else:
                 prefixos = {
-                    "paus": "wa", "copas": "cu",
-                    "espadas": "sw", "ouros": "pe",
+                    "paus": "wa",
+                    "copas": "cu",
+                    "espadas": "sw",
+                    "ouros": "pe",
                 }
-                prefixo = prefixos.get(carta.get("naipe", "").lower())
-                if prefixo:
-                    try:
-                        numero = int(carta.get("numero", 0))
-                    except (TypeError, ValueError):
-                        numero = 0
-                    codigo = f"{prefixo}{numero:02d}" if 1 <= numero <= 14 else ""
-                else:
-                    codigo = ""
+                sufixos = {
+                    1: "ac",
+                    2: "02",
+                    3: "03",
+                    4: "04",
+                    5: "05",
+                    6: "06",
+                    7: "07",
+                    8: "08",
+                    9: "09",
+                    10: "10",
+                    11: "pa",
+                    12: "kn",
+                    13: "qu",
+                    14: "ki",
+                }
+                prefixo = prefixos.get(naipe)
+                sufixo = sufixos.get(numero)
+                codigo = f"{prefixo}{sufixo}" if prefixo and sufixo else ""
 
-            if codigo:
-                card_embed.set_image(
-                    url=f"https://petaloverflow.github.io/tarot-api/cards/{codigo}.jpg"
+            if not codigo:
+                raise ValueError(
+                    f"Não foi possível identificar a imagem da carta "
+                    f"{carta.get('nome', 'sem nome')} ({naipe}, {numero})."
                 )
+
+            # A mesma arte é usada nas posições normal e invertida.
+            # A orientação altera a leitura, não o arquivo associado à carta.
+            card_embed.set_image(
+                url=f"{BASE_IMAGENS}{codigo}.jpg"
+            )
             embeds.append(card_embed)
 
         # Leitura conjunta: conecta a pergunta, posições, palavras-chave e polaridades.
