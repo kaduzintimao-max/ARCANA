@@ -12,6 +12,7 @@ from discord.ext import commands
 
 from cartas import sortear_cartas
 import re
+import traceback
 
 BASE_IMAGENS = "https://raw.githubusercontent.com/seven102161/elaine-tarot-cards/main/cards/"
 
@@ -829,6 +830,13 @@ async def tratar_erro_comando(
         "[ERRO DE COMANDO] "
         f"{type(erro).__name__}: {erro}"
     )
+    print("[ERRO DE COMANDO] Traceback completo:")
+    traceback.print_exception(type(erro), erro, erro.__traceback__)
+
+    # Interações expiradas não aceitam novas respostas ou followups.
+    if interaction.is_expired():
+        print("[ERRO DE COMANDO] A interação expirou antes da resposta.")
+        return
 
     embed = criar_embed_erro(
         "Ocorreu um erro ao executar este comando. "
