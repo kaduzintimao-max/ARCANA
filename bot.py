@@ -685,8 +685,8 @@ async def consultar_oraculo(
                     f"• **{posicao}:** {trecho[:190].rstrip()} "
                 )
         if pontos_de_atencao:
-            conexao += "\\n\\n**Como os significados se aplicam às posições**\\n"
-            conexao += "\\n".join(pontos_de_atencao)
+            conexao += "\n\n**Como os significados se aplicam às posições**\n"
+            conexao += "\n".join(pontos_de_atencao)
 
         invertidas = sum(
             "invert" in carta["orientacao"].lower()
