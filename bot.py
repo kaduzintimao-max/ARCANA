@@ -11,7 +11,7 @@ from discord.ext import commands
 from cartas import sortear_cartas
 import re
 
-BASE_IMAGENS = "https://petaloverflow.github.io/tarot-api/cards/"
+BASE_IMAGENS = "https://raw.githubusercontent.com/seven102161/elaine-tarot-cards/main/cards/"
 
 def normalizar_nome(nome):
     nome = nome.lower().strip()
