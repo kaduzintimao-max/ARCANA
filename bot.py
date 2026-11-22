@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from cartas import sortear_cartas
+from cartas import sortear_cartas, CARTAS
 import re
 
 BASE_IMAGENS = "https://petaloverflow.github.io/tarot-api/cards/"
@@ -323,6 +323,9 @@ def normalizar_carta(item: Any) -> dict:
             "Significado não informado pelo cartas.py.",
         ),
         "orientacao": interpretar_orientacao(orientacao),
+        "keywords": obter_campo(item_principal, ("keywords", "palavras_chave", "palavras-chave"), []),
+        "imagem": obter_campo(item_principal, ("imagem", "image", "img"), ""),
+        "numero": obter_campo(item_principal, ("numero", "number", "valor"), 0),
     }
 
 
@@ -505,11 +508,13 @@ async def sobre(interaction: discord.Interaction):
 
 @bot.tree.command(
     name="consultar-oraculo",
-    description="Consulte o oráculo com uma tiragem de Tarot.",
+    description="Consulte o oráculo com uma tiragem contextual de Tarot.",
     guild=GUILD,
 )
 @app_commands.describe(
-    quantidade="Escolha quantas cartas deseja retirar."
+    pergunta="Escreva a pergunta que deseja levar ao oráculo.",
+    quantidade="Escolha quantas cartas deseja retirar.",
+    com_orientacao="Considerar cartas normais e invertidas."
 )
 @app_commands.choices(
     quantidade=[
@@ -520,116 +525,194 @@ async def sobre(interaction: discord.Interaction):
 )
 async def consultar_oraculo(
     interaction: discord.Interaction,
+    pergunta: str,
     quantidade: app_commands.Choice[int],
+    com_orientacao: bool = True,
 ):
-
     await interaction.response.defer(thinking=True)
-
     numero_cartas = quantidade.value
+    pergunta = pergunta.strip()
+
+    if not pergunta:
+        await interaction.followup.send(
+            embed=criar_embed_erro("Escreva uma pergunta antes de consultar o oráculo."),
+            ephemeral=True,
+        )
+        return
 
     try:
-        # Utiliza diretamente a função existente em cartas.py.
         resultado = sortear_cartas(
             quantidade=numero_cartas,
-            com_orientacao=True,
+            com_orientacao=com_orientacao,
         )
-
         cartas_sorteadas = preparar_lista_cartas(resultado)
-
-        if not cartas_sorteadas:
-            await interaction.followup.send(
-                embed=criar_embed_erro(
-                    "O sistema não retornou nenhuma carta. "
-                    "Tente novamente."
-                ),
-                ephemeral=True,
+        if len(cartas_sorteadas) != numero_cartas:
+            raise ValueError(
+                f"O sorteio retornou {len(cartas_sorteadas)} carta(s), "
+                f"mas foram solicitadas {numero_cartas}."
             )
-            return
 
-        cartas = [
-            normalizar_carta(carta)
-            for carta in cartas_sorteadas
-        ]
+        cartas = [normalizar_carta(carta) for carta in cartas_sorteadas]
+        embeds = []
 
-        embed = discord.Embed(
-            title="ARCANA • Consulta ao Oráculo",
+        abertura = discord.Embed(
+            title="✦ ARCANA • Consulta ao Oráculo ✦",
             description=(
-                f"Uma tiragem de **{len(cartas)} carta(s)** "
-                "foi realizada.\n\n"
-                "Observe os símbolos e reflita sobre "
-                "as mensagens apresentadas."
+                f"**Sua pergunta**\n{discord.utils.escape_markdown(pergunta[:900])}\n\n"
+                f"Uma tiragem de **{len(cartas)} carta(s)** foi revelada. "
+                "Leia cada posição como parte de uma mesma reflexão."
             ),
             color=COR_PRINCIPAL,
         )
-
-        for indice, carta in enumerate(cartas, start=1):
-
-            nome = carta["nome"]
-            naipe = carta["naipe"]
-            orientacao = carta["orientacao"]
-            significado = carta["significado"]
-
-            titulo = f"{indice}. {nome}"
-
-            if naipe:
-                titulo += f" • {naipe}"
-
-            conteudo = (
-                f"**Orientação:** {orientacao}\n\n"
-                f"**Significado:**\n{significado}"
-            )
-
-            if len(conteudo) > 1024:
-                conteudo = conteudo[:1018] + "..."
-
-            embed.add_field(
-                name=titulo[:256],
-                value=conteudo,
-                inline=False,
-            )
+        abertura.set_footer(text="ARCANA • Tarot para reflexão e autoconhecimento")
+        embeds.append(abertura)
 
         if numero_cartas == 1:
-            contexto = (
-                "**Tiragem de uma carta:** esta carta representa "
-                "um tema central para sua reflexão."
-            )
-
+            posicoes = ["Energia central • reflexão e conselho"]
         elif numero_cartas == 3:
-            contexto = (
-                "**Tiragem de três cartas:** observe a relação "
-                "entre os diferentes momentos, influências "
-                "e possibilidades apresentados."
-            )
-
+            posicoes = ["Situação", "Desafio ou influência", "Conselho e direção possível"]
         else:
-            contexto = (
-                "**Tiragem de cinco cartas:** considere o conjunto "
-                "da leitura, percebendo como os diferentes "
-                "aspectos se relacionam."
+            posicoes = [
+                "Contexto", "Situação atual", "Obstáculo",
+                "Caminho possível", "Conselho"
+            ]
+
+        palavras_por_carta = []
+        for indice, carta in enumerate(cartas):
+            palavras = carta.get("keywords", [])
+            if isinstance(palavras, str):
+                palavras = [p.strip() for p in palavras.split(",") if p.strip()]
+            palavras = [str(p) for p in palavras][:8]
+            palavras_por_carta.append(palavras)
+
+            titulo = f"{indice + 1} • {posicoes[indice]} — {carta['nome']}"
+            if carta["naipe"]:
+                titulo += f" ({carta['naipe']})"
+
+            corpo = (
+                f"**Orientação:** {carta['orientacao']}\n"
+                f"**Palavras-chave:** {', '.join(palavras) if palavras else '—'}\n\n"
+                f"**Significado nesta posição**\n{carta['significado'][:850]}"
+            )
+            card_embed = discord.Embed(
+                title=titulo[:256],
+                description=corpo[:4000],
+                color=COR_SECUNDARIA if "invert" not in carta["orientacao"].lower() else discord.Color.from_rgb(111, 75, 125),
+            )
+            card_embed.set_footer(text=f"ARCANA • Posição {indice + 1} de {len(cartas)}")
+
+            # Os nomes de imagem locais em cartas.py são identificadores próprios,
+            # não nomes de ficheiro do serviço de imagens. O código da imagem é
+            # derivado da posição e do naipe no baralho Rider-Waite hospedado.
+            nome = carta["nome"].lower()
+            if carta.get("naipe", "").lower() in ("arcano maior", "arcanos maiores"):
+                codigo = f"ar{indice:02d}"
+            else:
+                prefixos = {
+                    "paus": "wa", "copas": "cu",
+                    "espadas": "sw", "ouros": "pe",
+                }
+                prefixo = prefixos.get(carta.get("naipe", "").lower())
+                if prefixo:
+                    try:
+                        numero = int(carta.get("numero", 0))
+                    except (TypeError, ValueError):
+                        numero = 0
+                    codigo = f"{prefixo}{numero:02d}" if 1 <= numero <= 14 else ""
+                else:
+                    codigo = ""
+
+            if codigo:
+                card_embed.set_image(
+                    url=f"https://petaloverflow.github.io/tarot-api/cards/{codigo}.jpg"
+                )
+            embeds.append(card_embed)
+
+        # Leitura conjunta: conecta a pergunta, posições, palavras-chave e polaridades.
+        todas_palavras = [
+            palavra.lower()
+            for grupo in palavras_por_carta
+            for palavra in grupo
+        ]
+        repetidas = sorted({
+            palavra for palavra in todas_palavras
+            if todas_palavras.count(palavra) > 1
+        })
+
+        if numero_cartas == 1:
+            sintese = (
+                f"A **{cartas[0]['nome']}** concentra a leitura. "
+                "Relacione o significado apresentado ao ponto da sua pergunta "
+                "que mais precisa de atenção; a carta funciona como convite à reflexão, "
+                "não como resposta inevitável."
+            )
+        elif numero_cartas == 3:
+            sintese = (
+                f"A leitura começa com **{cartas[0]['nome']}**, que descreve o cenário; "
+                f"passa por **{cartas[1]['nome']}**, que evidencia uma tensão ou influência; "
+                f"e chega a **{cartas[2]['nome']}**, que oferece uma atitude possível. "
+                "O conselho ganha sentido quando considera tanto o cenário quanto o desafio."
+            )
+        else:
+            sintese = (
+                f"**{cartas[0]['nome']}** apresenta o pano de fundo; "
+                f"**{cartas[1]['nome']}** mostra como a situação se manifesta agora; "
+                f"**{cartas[2]['nome']}** aponta o que pode dificultar o avanço; "
+                f"**{cartas[3]['nome']}** sugere um caminho a considerar; "
+                f"e **{cartas[4]['nome']}** fecha a leitura com um conselho. "
+                "A sequência deve ser lida como uma narrativa, não como previsão fixa."
             )
 
-        embed.add_field(
-            name="Contextualização da tiragem",
-            value=contexto,
-            inline=False,
-        )
+        if repetidas:
+            conexao = (
+                "Um tema aparece mais de uma vez — **"
+                + ", ".join(repetidas[:6])
+                + "** — reforçando esse assunto como foco de reflexão."
+            )
+        else:
+            conexao = (
+                "As cartas trazem ênfases diferentes; compare os significados "
+                "para perceber onde se complementam e onde pedem equilíbrio."
+            )
 
-        embed.set_footer(
-            text="ARCANA • Tarot para reflexão e autoconhecimento"
+        invertidas = sum(
+            "invert" in carta["orientacao"].lower()
+            or "revers" in carta["orientacao"].lower()
+            for carta in cartas
         )
+        if invertidas:
+            conexao += (
+                f" {invertidas} carta(s) saiu(íram) invertida(s), "
+                "o que nesta leitura destaca bloqueios, excessos ou aspectos "
+                "que merecem ser revistos."
+            )
 
-        await interaction.followup.send(embed=embed)
+        fechamento = discord.Embed(
+            title="✧ Síntese da leitura",
+            description=(
+                f"**Interpretação contextual**\n{sintese}\n\n"
+                f"**Conexão entre as cartas**\n{conexao}\n\n"
+                "**Conselho do ARCANA**\n"
+                "Use os símbolos para organizar seus pensamentos, observar alternativas "
+                "e escolher seus próximos passos com autonomia. O Tarot não determina "
+                "o futuro nem substitui decisões informadas."
+            ),
+            color=COR_PRINCIPAL,
+        )
+        fechamento.set_footer(text="ARCANA • Que a reflexão ilumine seu caminho")
+        embeds.append(fechamento)
+
+        await interaction.followup.send(embeds=embeds)
 
     except Exception as erro:
         print(
             "[ERRO] Falha no comando consultar-oraculo: "
             f"{type(erro).__name__}: {erro}"
         )
-
         await interaction.followup.send(
             embed=criar_embed_erro(
                 "Não foi possível concluir sua consulta. "
-                "Verifique o sistema de cartas e tente novamente."
+                "Tente novamente em alguns instantes."
             ),
             ephemeral=True,
         )
