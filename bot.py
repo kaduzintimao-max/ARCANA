@@ -708,18 +708,12 @@ async def consultar_oraculo(
         )
         arquivos_imagem = []
         for indice, carta in enumerate(cartas):
-            palavras = carta.get("keywords", [])
-            if isinstance(palavras, str):
-                palavras = [p.strip() for p in palavras.split(",") if p.strip()]
-            palavras = [str(p) for p in palavras][:8]
-            palavras_por_carta.append(palavras)
-
             titulo = f"{indice + 1} • {posicoes[indice]} — {carta['nome']}"
             if carta["naipe"]:
                 titulo += f" ({carta['naipe']})"
 
             corpo = (
-                f"**Orientação:** {carta['orientacao']}\\n\\n"
+                f"**Orientação:** {carta['orientacao']}\n\n"
                 f"{interpretacoes[indice]}"
             )
             card_embed = discord.Embed(
