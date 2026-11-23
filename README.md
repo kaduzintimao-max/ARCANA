@@ -39,6 +39,7 @@ O `bot.py` carrega o `.env` com `python-dotenv` e continua aceitando `DISCORD_TO
 - `discord.py`: integração com a API do Discord.
 - `aiohttp`: downloads assíncronos das imagens das cartas.
 - `python-dotenv`: leitura segura do arquivo `.env`.
+- `tzdata`: garante a base de fusos horários usada pela carta diária.
 
 ## Cartas e imagens
 
