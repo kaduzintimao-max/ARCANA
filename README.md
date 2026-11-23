@@ -28,6 +28,7 @@ O `bot.py` carrega o `.env` com `python-dotenv` e continua aceitando `DISCORD_TO
 4. A configuração define:
    - Tipo: `bot`
    - Arquivo principal: `bot.py`
+   - Build: `pip install -r requirements.txt`
    - Inicialização: `python bot.py`
    - Python: `3.11`
    - RAM configurada: `100 MB` (limite do plano Free)
