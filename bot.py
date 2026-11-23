@@ -1,6 +1,7 @@
 
 import os
 import io
+import asyncio
 import unicodedata
 import aiohttp
 from collections.abc import Mapping
@@ -10,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from cartas import sortear_cartas
+from cartas import sortear_cartas, retornar_todas_as_cartas, verificar_banco
 import re
 import traceback
 
@@ -343,23 +344,81 @@ def normalizar_carta(item: Any) -> dict:
 
 
 
-async def baixar_imagem_discord(url: str, nome_arquivo: str):
-    """Baixa a arte e a envia como anexo, com fallback para URL externa."""
-    timeout = aiohttp.ClientTimeout(total=15, connect=7)
+def codigo_imagem_carta(carta: dict) -> str:
+    """Converte os dados locais da carta no código exato do repositório de imagens."""
+    naipe = normalizar_chave(carta.get("naipe", ""))
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as sessao:
-            async with sessao.get(url) as resposta:
-                if resposta.status != 200:
-                    print(f"[IMAGEM] HTTP {resposta.status}: {url}")
-                    return None
-                dados = await resposta.read()
-                if not dados.startswith(b"\xff\xd8"):
-                    print(f"[IMAGEM] Arquivo não é JPEG: {url}")
-                    return None
-                return discord.File(io.BytesIO(dados), filename=nome_arquivo)
-    except Exception as erro:
-        print(f"[IMAGEM] Falha no download: {type(erro).__name__}: {erro}")
-        return None
+        numero = int(carta.get("numero", -1))
+    except (TypeError, ValueError):
+        return ""
+
+    if naipe in ("arcanomaior", "arcanosmaiores") and 0 <= numero <= 21:
+        return f"ar{numero:02d}"
+
+    prefixos = {
+        "paus": "wa",
+        "copas": "cu",
+        "espadas": "sw",
+        "ouros": "pe",
+    }
+    sufixos = {
+        1: "ac", 2: "02", 3: "03", 4: "04", 5: "05",
+        6: "06", 7: "07", 8: "08", 9: "09", 10: "10",
+        11: "pa", 12: "kn", 13: "qu", 14: "ki",
+    }
+    prefixo = prefixos.get(naipe)
+    sufixo = sufixos.get(numero)
+    return f"{prefixo}{sufixo}" if prefixo and sufixo else ""
+
+
+def validar_catalogo_imagens() -> None:
+    """Confere se as 78 cartas locais possuem códigos de imagem únicos e válidos."""
+    verificar_banco()
+    cartas_base = retornar_todas_as_cartas()
+    codigos = [codigo_imagem_carta(carta) for carta in cartas_base]
+
+    if len(cartas_base) != 78:
+        raise ValueError(f"Esperadas 78 cartas; encontradas {len(cartas_base)}.")
+    if any(not codigo for codigo in codigos):
+        raise ValueError("Há carta sem código de imagem válido.")
+    if len(set(codigos)) != 78:
+        raise ValueError("Há códigos de imagem duplicados no catálogo.")
+
+
+async def baixar_imagens_discord(codigos: list[str]) -> dict:
+    """Baixa várias imagens numa sessão HTTP reutilizada e limita conexões simultâneas."""
+    timeout = aiohttp.ClientTimeout(total=25, connect=10)
+    limite = asyncio.Semaphore(4)
+    imagens = {}
+
+    async with aiohttp.ClientSession(timeout=timeout) as sessao:
+        async def baixar(codigo: str):
+            url = f"{BASE_IMAGENS}{codigo}.jpg"
+            nome_arquivo = f"arcana_{codigo}.jpg"
+            async with limite:
+                try:
+                    async with sessao.get(url) as resposta:
+                        if resposta.status != 200:
+                            print(f"[IMAGEM] HTTP {resposta.status}: {url}")
+                            return codigo, None
+                        dados = await resposta.read()
+                        if not dados.startswith(b"\\xff\\xd8"):
+                            print(f"[IMAGEM] Resposta não é JPEG válido: {url}")
+                            return codigo, None
+                        return codigo, discord.File(
+                            io.BytesIO(dados), filename=nome_arquivo
+                        )
+                except Exception as erro:
+                    print(
+                        f"[IMAGEM] Falha ao baixar {codigo}: "
+                        f"{type(erro).__name__}: {erro}"
+                    )
+                    return codigo, None
+
+        resultados = await asyncio.gather(*(baixar(codigo) for codigo in codigos))
+        imagens.update(resultados)
+
+    return imagens
 
 
 def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
@@ -557,9 +616,11 @@ class ArcanaBot(commands.Bot):
         )
 
     async def setup_hook(self):
-        """Registra os comandos diretamente no servidor configurado."""
+        """Valida a base e registra os comandos no servidor configurado."""
 
         try:
+            validar_catalogo_imagens()
+            print("[ARCANA] Banco validado: 78 cartas e 78 códigos de imagem únicos.")
             comandos = await self.tree.sync(guild=GUILD)
 
             print(
@@ -783,8 +844,17 @@ async def consultar_oraculo(
         interpretacoes, sintese, reflexao = gerar_interpretacao_contextual(
             pergunta, cartas, posicoes
         )
-        arquivos_imagem = []
+        codigos = [codigo_imagem_carta(carta) for carta in cartas]
+        if any(not codigo for codigo in codigos):
+            raise ValueError("Uma ou mais cartas não possuem código de imagem válido.")
+
+        imagens = await baixar_imagens_discord(codigos)
+        arquivos_imagem = [
+            arquivo for arquivo in imagens.values() if arquivo is not None
+        ]
+
         for indice, carta in enumerate(cartas):
+            codigo = codigos[indice]
             titulo = f"{indice + 1} • {posicoes[indice]} — {carta['nome']}"
             if carta["naipe"]:
                 titulo += f" ({carta['naipe']})"
@@ -796,70 +866,29 @@ async def consultar_oraculo(
             card_embed = discord.Embed(
                 title=titulo[:256],
                 description=corpo[:4000],
-                color=COR_SECUNDARIA if "invert" not in carta["orientacao"].lower() else COR_NOTURNA,
+                color=(
+                    COR_NOTURNA
+                    if "invert" in normalizar_chave(carta["orientacao"])
+                    or "revers" in normalizar_chave(carta["orientacao"])
+                    else COR_SECUNDARIA
+                ),
             )
-            card_embed.set_footer(text=f"ARCANA • Posição {indice + 1} de {len(cartas)}")
-
-            # O serviço usa códigos próprios para cada carta:
-            # Arcanos Maiores: ar00..ar21.
-            # Arcanos Menores: naipe + ac, 02..10, pa, kn, qu ou ki.
-            # O Ás NÃO é "01" e as figuras NÃO são numeradas de 11 a 14.
-            naipe = unicodedata.normalize(
-                "NFKD", carta.get("naipe", "")
-            ).encode("ascii", "ignore").decode("ascii").strip().lower()
-
-            try:
-                numero = int(carta.get("numero", -1))
-            except (TypeError, ValueError):
-                numero = -1
-
-            if naipe in ("arcano maior", "arcanos maiores") and 0 <= numero <= 21:
-                codigo = f"ar{numero:02d}"
-            else:
-                prefixos = {
-                    "paus": "wa",
-                    "copas": "cu",
-                    "espadas": "sw",
-                    "ouros": "pe",
-                }
-                sufixos = {
-                    1: "ac",
-                    2: "02",
-                    3: "03",
-                    4: "04",
-                    5: "05",
-                    6: "06",
-                    7: "07",
-                    8: "08",
-                    9: "09",
-                    10: "10",
-                    11: "pa",
-                    12: "kn",
-                    13: "qu",
-                    14: "ki",
-                }
-                prefixo = prefixos.get(naipe)
-                sufixo = sufixos.get(numero)
-                codigo = f"{prefixo}{sufixo}" if prefixo and sufixo else ""
-
-            if not codigo:
-                raise ValueError(
-                    f"Não foi possível identificar a imagem da carta "
-                    f"{carta.get('nome', 'sem nome')} ({naipe}, {numero})."
-                )
-
-            # A mesma arte é usada nas posições normal e invertida.
-            # A orientação altera a leitura, não o arquivo associado à carta.
-            url_imagem = f"{BASE_IMAGENS}{codigo}.jpg"
-            arquivo = await baixar_imagem_discord(
-                url_imagem, f"arcana_{codigo}.jpg"
+            card_embed.set_footer(
+                text=f"ARCANA • Posição {indice + 1} de {len(cartas)}"
             )
+
+            arquivo = imagens.get(codigo)
             if arquivo is not None:
-                arquivos_imagem.append(arquivo)
                 card_embed.set_image(url=f"attachment://arcana_{codigo}.jpg")
             else:
-                card_embed.set_image(url=url_imagem)
-            embeds.append(card_embed)
+                # Fallback para o CDN público caso o download temporário falhe.
+                card_embed.set_image(url=f"{BASE_IMAGENS}{codigo}.jpg")
+                card_embed.add_field(
+                    name="Imagem",
+                    value="A imagem será carregada pelo link público.",
+                    inline=False,
+                )
+
 
         fechamento = discord.Embed(
             title="✧ Síntese da leitura",
