@@ -14,6 +14,9 @@ from discord.ext import commands
 from cartas import sortear_cartas, retornar_todas_as_cartas, verificar_banco
 import re
 import traceback
+import hashlib
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 BASE_IMAGENS = "https://raw.githubusercontent.com/seven102161/elaine-tarot-cards/main/cards/"
 
@@ -725,6 +728,12 @@ async def ajuda(interaction: discord.Interaction):
     )
 
     embed.add_field(
+        name="/carta-do-dia",
+        value="Revela a carta diária do ARCANA, igual para todo o servidor durante o dia.",
+        inline=False,
+    )
+
+    embed.add_field(
         name="/consultar-oraculo",
         value=(
             "Realiza uma tiragem de 1, 3 ou 5 cartas "
@@ -776,6 +785,93 @@ async def sobre(interaction: discord.Interaction):
     embed.set_footer(text="ARCANA • Conheça os símbolos")
 
     await interaction.response.send_message(embed=embed)
+
+
+# ============================================================
+# COMANDO /CARTA-DO-DIA
+# ============================================================
+
+@bot.tree.command(
+    name="carta-do-dia",
+    description="Revela a carta diária do ARCANA para todo o servidor.",
+    guild=GUILD,
+)
+async def carta_do_dia(interaction: discord.Interaction):
+    """Revela uma carta estável para todos durante o dia no fuso de Brasília."""
+    agora_brasilia = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    data_local = agora_brasilia.date().isoformat()
+
+    # O hash da data define carta e orientação; ninguém consegue rerrolar.
+    semente = hashlib.sha256(
+        f"ARCANA-CARTA-DO-DIA-{data_local}".encode("utf-8")
+    ).digest()
+    cartas_base = retornar_todas_as_cartas()
+    if len(cartas_base) != 78:
+        raise RuntimeError(
+            f"O catálogo diário precisa ter 78 cartas; encontrou {len(cartas_base)}."
+        )
+
+    indice = int.from_bytes(semente[:8], "big") % len(cartas_base)
+    carta_base = cartas_base[indice]
+    invertida = bool(semente[8] & 1)
+    orientacao = "invertida" if invertida else "normal"
+    carta = dict(carta_base)
+    carta["orientacao"] = orientacao
+    significado = carta.get(orientacao) or carta.get("normal", "")
+    codigo = codigo_imagem_carta(carta)
+
+    embed = discord.Embed(
+        title="✦ ARCANA • Carta do Dia ✦",
+        description=(
+            f"**{data_local.split('-')[2]}/{data_local.split('-')[1]}/{data_local.split('-')[0]}**"
+            " • Uma mesma mensagem para todo o servidor.\n\n"
+            f"## {carta.get('nome', 'Carta sem nome')}\n"
+            f"**Posição:** {'Invertida' if invertida else 'Normal'}"
+        ),
+        color=COR_NOTURNA,
+    )
+
+    embed.add_field(
+        name="✧ Significado",
+        value=str(significado or "A biblioteca ainda não possui um significado para esta carta.")[:1024],
+        inline=False,
+    )
+
+    palavras = carta.get("keywords") or []
+    if isinstance(palavras, str):
+        palavras = [p.strip() for p in palavras.split(",") if p.strip()]
+    simbolismo = ", ".join(str(p) for p in palavras[:8]) or "Os símbolos desta carta convidam à contemplação."
+    embed.add_field(name="☾ Simbolismo", value=simbolismo[:1024], inline=False)
+
+    energia = (
+        "A energia do dia favorece acolher os temas desta carta e observar como eles aparecem nas pequenas escolhas."
+        if not invertida else
+        "A energia do dia pede atenção aos excessos e bloqueios ligados a esta carta, com espaço para rever caminhos."
+    )
+    embed.add_field(name="✦ Energia do dia", value=energia, inline=False)
+
+    reflexao = (
+        "Que aspecto da sua rotina ou dos seus pensamentos conversa com a mensagem desta carta?"
+    )
+    conselho = (
+        "Leve o significado como um convite à reflexão; escolha uma atitude consciente e possível para hoje."
+    )
+    embed.add_field(name="🌙 Reflexão", value=reflexao, inline=False)
+    embed.add_field(name="🔮 Conselho", value=conselho, inline=False)
+    embed.set_footer(
+        text="ARCANA • A carta é definida pela data de Brasília e muda à meia-noite."
+    )
+
+    arquivos = await baixar_imagens_discord([codigo]) if codigo else {}
+    arquivo = arquivos.get(codigo) if codigo else None
+    if arquivo is not None:
+        embed.set_image(url=f"attachment://{arquivo.filename}")
+        await interaction.response.send_message(embed=embed, file=arquivo)
+    else:
+        # Mantém uma imagem incorporada como alternativa caso o download falhe.
+        if codigo:
+            embed.set_image(url=f"{BASE_IMAGENS}{codigo}.jpg")
+        await interaction.response.send_message(embed=embed)
 
 
 # ============================================================
