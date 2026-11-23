@@ -423,179 +423,183 @@ async def baixar_imagens_discord(codigos: list[str]) -> dict:
 
 def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
     """
-    Combina o significado completo da biblioteca com a pergunta, a posição,
-    a orientação e as relações entre as cartas. Não usa serviços externos.
+    Faz uma leitura integrada: pergunta + significados efetivos das cartas +
+    posição na tiragem + orientação. A síntese usa os temas presentes nos
+    próprios textos da biblioteca, sem inventar acontecimentos ou certezas.
     """
     pergunta_limpa = " ".join(str(pergunta).split()).strip()
-    categorias = {
-        "vínculos e reciprocidade": ("amor", "relacao", "relacion", "amizad", "parceria", "uniao", "reciprocidade", "familia", "acolhimento", "namor", "casal"),
-        "comunicação e clareza": ("comunicacao", "conversa", "verdade", "clareza", "expressao", "mensagem", "escuta", "dialogo"),
-        "ação e iniciativa": ("acao", "iniciativa", "coragem", "movimento", "lideranca", "criatividade", "manifestacao"),
-        "equilíbrio e limites": ("equilibrio", "limite", "moderacao", "justica", "controle", "harmonia", "autocontrole"),
-        "mudança e transformação": ("mudanca", "transformacao", "fim", "recomeco", "renovacao", "transicao", "libertacao"),
-        "segurança e estabilidade": ("seguranca", "estabilidade", "estrutura", "planejamento", "responsabilidade", "constancia", "confianca"),
-        "crescimento e aprendizado": ("crescimento", "aprendizado", "estudo", "dedicacao", "desenvolvimento", "experiencia", "aperfeicoamento"),
-        "emoções e intuição": ("emocao", "intuicao", "sensibilidade", "sentimento", "sonho", "subconsciente", "esperanca", "medo"),
-        "conflito e resistência": ("conflito", "desafio", "tensao", "obstaculo", "resistencia", "competicao", "defesa"),
-        "autonomia e reconhecimento": ("independencia", "autonomia", "reconhecimento", "valor", "sucesso", "realizacao", "prosperidade"),
+    temas = {
+        "sentimentos e vínculos": ("amor", "sentimento", "relacao", "relacion", "uniao", "afeto", "emoc", "carinho", "amizad", "casal", "namor", "copas", "reciprocidade"),
+        "comunicação e verdade": ("comunic", "conversa", "dialog", "verdade", "clareza", "express", "mensagem", "espada", "honest"),
+        "ação e iniciativa": ("acao", "iniciativa", "coragem", "movimento", "atitude", "criativ", "paus", "energia", "determina"),
+        "equilíbrio e escolhas": ("equilibr", "limite", "moder", "justic", "escolha", "decis", "harmonia", "temperanca"),
+        "mudança e transformação": ("mudanca", "transform", "fim", "recomeco", "renov", "transic", "morte", "torre", "roda"),
+        "segurança e estabilidade": ("segur", "estabil", "estrutura", "planej", "respons", "constan", "confianca", "ouros", "material"),
+        "crescimento e aprendizado": ("crescimento", "aprend", "estudo", "dedic", "desenvolv", "experien", "aperfeico"),
+        "emoções e intuição": ("intuic", "sensibil", "sonho", "subconsciente", "esperanca", "medo", "lua", "estrela", "sacerdotisa"),
+        "conflito e bloqueios": ("conflit", "desafio", "tensao", "obstac", "resist", "compet", "defesa", "bloqueio", "preocup"),
+        "autonomia e realização": ("independ", "autonomia", "reconhec", "sucesso", "realiz", "prosper", "conquista", "mundo", "sol"),
+        "pausa e reflexão": ("pausa", "espera", "reflex", "isolamento", "recuo", "suspens", "enforcado", "eremita"),
     }
 
-    def palavras_da(carta):
-        valores = carta.get("keywords", [])
-        if isinstance(valores, str):
-            valores = [p.strip() for p in valores.split(",")]
-        return [str(p).strip() for p in valores if str(p).strip()][:8]
-
-    def categorias_da(carta):
-        texto = normalizar_chave(" ".join(palavras_da(carta)))
-        return {
-            nome for nome, termos in categorias.items()
-            if any(termo in texto for termo in termos)
-        }
+    def normalizar(texto):
+        return normalizar_chave(str(texto or ""))
 
     def invertida(carta):
-        orientacao = normalizar_chave(carta.get("orientacao", ""))
+        orientacao = normalizar(carta.get("orientacao", ""))
         return "invert" in orientacao or "revers" in orientacao
 
-    def significado_base(carta):
-        texto = " ".join(str(carta.get("significado", "")).split()).strip()
-        if not texto:
-            return "A biblioteca não possui um texto de significado para esta carta."
-        # Preserva a explicação original da carta, selecionando até duas frases.
-        frases = re.split(r"(?<=[.!?])\s+", texto)
-        escolhidas = [frase.strip() for frase in frases if frase.strip()][:2]
-        resumo = " ".join(escolhidas) if escolhidas else texto
-        if len(resumo) > 620:
-            resumo = resumo[:617].rsplit(" ", 1)[0] + "..."
-        return resumo
+    def texto_carta(carta):
+        return " ".join(str(carta.get("significado", "")).split()).strip()
+
+    def temas_da(carta):
+        base = normalizar(" ".join([
+            texto_carta(carta),
+            " ".join(str(x) for x in (carta.get("keywords") or []))
+            if not isinstance(carta.get("keywords"), str)
+            else carta.get("keywords"),
+            str(carta.get("naipe", "")),
+        ]))
+        return {tema for tema, termos in temas.items() if any(t in base for t in termos)}
+
+    def resumir(texto, limite=560):
+        texto = " ".join(str(texto or "").split()).strip()
+        if len(texto) <= limite:
+            return texto or "A biblioteca não possui significado cadastrado para esta carta."
+        corte = texto[:limite].rsplit(" ", 1)[0]
+        return corte + "..."
 
     total = len(cartas)
-    if total == 1:
-        papeis = ["tema central"]
-    elif total == 3:
-        papeis = ["situação", "desafio ou influência", "conselho"]
-    else:
-        papeis = ["contexto", "situação atual", "obstáculo", "caminho possível", "conselho"]
-
     leituras = []
-    for i, carta in enumerate(cartas):
-        papel = papeis[i]
-        termos = palavras_da(carta)
-        base = significado_base(carta)
-        termos_txt = ", ".join(termos) if termos else "os símbolos apresentados"
-        categorias_carta = categorias_da(carta)
-
-        if papel in ("situação", "situação atual", "contexto", "tema central"):
-            aplicacao = (
-                f"Considerando a sua pergunta — **{pergunta_limpa}** —, "
-                f"esta carta representa o cenário inicial. O significado de "
-                f"{carta['nome']} destaca {termos_txt}; pense em como isso aparece "
-                "na situação que você descreveu, sem presumir fatos que não foram informados."
-            )
-        elif papel in ("desafio ou influência", "obstáculo"):
-            aplicacao = (
-                f"Na pergunta **{pergunta_limpa}**, esta carta ocupa a posição de "
-                f"{papel}. Portanto, o significado de {carta['nome']} aponta um aspecto "
-                f"que pode dificultar ou influenciar a situação: {termos_txt}. "
-                "Observe se esse padrão realmente está presente nos acontecimentos."
-            )
-        elif papel == "caminho possível":
-            aplicacao = (
-                f"Em relação à pergunta **{pergunta_limpa}**, esta carta sugere "
-                f"uma possibilidade de ação ligada a {termos_txt}. Ela apresenta "
-                "um caminho para considerar, não uma garantia de resultado."
-            )
-        else:
-            aplicacao = (
-                f"Como conselho para a pergunta **{pergunta_limpa}**, "
-                f"{carta['nome']} convida a trabalhar conscientemente "
-                f"os aspectos de {termos_txt}. A orientação é refletir sobre "
-                "como aplicar esse aprendizado na situação real."
-            )
+    conjuntos_temas = []
+    for indice, carta in enumerate(cartas):
+        nome = carta.get("nome", "Carta")
+        posicao = posicoes[indice] if indice < len(posicoes) else f"Posição {indice + 1}"
+        significado = texto_carta(carta)
+        temas_carta = temas_da(carta)
+        conjuntos_temas.append(temas_carta)
+        palavras = carta.get("keywords") or []
+        if isinstance(palavras, str):
+            palavras = [p.strip() for p in palavras.split(",") if p.strip()]
+        palavras_texto = ", ".join(str(p) for p in palavras[:5])
+        orientacao = "invertida" if invertida(carta) else "normal"
 
         if invertida(carta):
-            orientacao = (
-                " **Orientação invertida:** o significado invertido da biblioteca "
-                "é a base desta leitura. Seus temas podem estar bloqueados, em excesso "
-                "ou precisando de revisão; isso não significa automaticamente um resultado ruim."
+            leitura_orientacao = (
+                "A carta saiu invertida; por isso, seu significado invertido já "
+                "está incorporado à leitura e pode apontar bloqueio, excesso, "
+                "atraso ou necessidade de rever esse tema."
             )
         else:
-            orientacao = (
-                " **Orientação normal:** o significado normal da biblioteca é a base "
-                "desta leitura, destacando recursos, movimentos ou qualidades que podem "
-                "ser reconhecidos e desenvolvidos."
+            leitura_orientacao = (
+                "A carta saiu na posição normal; seu significado é considerado "
+                "em expressão mais direta, como recurso, movimento ou possibilidade."
             )
 
-        if i == 0:
-            relacao = " Esta carta abre a tiragem e estabelece o primeiro ponto da narrativa."
+        if indice == 0:
+            relacao = "Ela abre a leitura e estabelece o primeiro elemento da situação."
         else:
-            anteriores = categorias_da(cartas[i - 1])
-            comuns = categorias_carta & anteriores
+            comuns = conjuntos_temas[indice - 1] & temas_carta
             if comuns:
                 relacao = (
-                    f" **Ligação com {cartas[i - 1]['nome']}:** as duas cartas compartilham "
-                    f"os temas de {', '.join(sorted(comuns))}. A repetição reforça esse "
-                    "assunto como parte importante da pergunta."
-                )
-            elif invertida(cartas[i - 1]) != invertida(carta):
-                relacao = (
-                    f" **Ligação com {cartas[i - 1]['nome']}:** existe um contraste "
-                    "entre as orientações. A combinação pode representar tensão entre "
-                    "um recurso disponível e algo que precisa ser revisto."
+                    f"Em conjunto com {cartas[indice - 1].get('nome', 'a carta anterior')}, "
+                    f"reforça o tema de {', '.join(sorted(comuns))}."
                 )
             else:
                 relacao = (
-                    f" **Ligação com {cartas[i - 1]['nome']}:** esta carta acrescenta "
-                    "outro aspecto à leitura. Considere como os dois significados "
-                    "se complementam dentro da pergunta."
+                    f"Em conjunto com {cartas[indice - 1].get('nome', 'a carta anterior')}, "
+                    "acrescenta uma camada diferente à história da tiragem; "
+                    "a leitura deve considerar os dois significados ao mesmo tempo."
                 )
 
+        detalhe_palavras = (
+            f" Palavras-chave associadas: {palavras_texto}."
+            if palavras_texto else ""
+        )
         leituras.append(
-            f"**{papel.capitalize()} — {carta['nome']}**\n"
-            f"**Significado da biblioteca:** {base}\n\n"
-            f"**Aplicação à sua pergunta:** {aplicacao}{orientacao}{relacao}"
+            f"**{posicao} — {nome}**\n"
+            f"**Significado considerado:** {resumir(significado)}\n\n"
+            f"**Papel na pergunta:** Dentro da questão “{pergunta_limpa}”, "
+            f"esta carta ocupa a posição de {posicao.lower()}. "
+            f"{leitura_orientacao} {relacao}{detalhe_palavras}"
         )
 
     contagem = {}
-    for carta in cartas:
-        for categoria in categorias_da(carta):
-            contagem[categoria] = contagem.get(categoria, 0) + 1
-    temas_repetidos = [nome for nome, qtd in contagem.items() if qtd >= 2]
-    nomes = " → ".join(carta["nome"] for carta in cartas)
+    for conjunto in conjuntos_temas:
+        for tema in conjunto:
+            contagem[tema] = contagem.get(tema, 0) + 1
+    temas_repetidos = sorted(
+        (tema for tema, quantidade in contagem.items() if quantidade >= 2),
+        key=lambda tema: contagem[tema],
+        reverse=True,
+    )
+    temas_gerais = sorted(
+        contagem,
+        key=lambda tema: contagem[tema],
+        reverse=True,
+    )
+    nomes = ", ".join(carta.get("nome", "Carta") for carta in cartas)
+    significados_combinados = " ".join(texto_carta(carta) for carta in cartas)
+    resumo_combinado = resumir(significados_combinados, 1150)
 
-    if len(cartas) == 1:
+    if total == 1:
         sintese = (
-            f"A carta **{nomes}** é o eixo simbólico da pergunta "
-            f"**{pergunta_limpa}**. O significado original e sua orientação "
-            "foram aplicados ao tema apresentado; use essa leitura para refletir "
-            "sobre o que os fatos confirmam e qual atitude está ao seu alcance."
+            f"Para a pergunta **{pergunta_limpa}**, **{nomes}** concentra a resposta "
+            f"simbólica da tiragem. {resumo_combinado} "
+            "Assim, a carta orienta a observar como esse significado aparece "
+            "na situação concreta que motivou sua pergunta."
         )
     else:
         if temas_repetidos:
-            eixo = ", ".join(sorted(temas_repetidos))
-            combinacao = (
-                f"Os temas que mais se repetem são **{eixo}**, funcionando como "
-                "fio condutor da combinação."
+            eixo = ", ".join(temas_repetidos[:3])
+            conexao = (
+                f"Os significados se encontram principalmente em **{eixo}**. "
+                "Como esses assuntos aparecem em mais de uma carta, funcionam "
+                "como o fio condutor da resposta."
+            )
+        elif temas_gerais:
+            eixo = ", ".join(temas_gerais[:4])
+            conexao = (
+                f"A combinação reúne **{eixo}**. Em vez de indicar uma única "
+                "mensagem isolada, as cartas mostram aspectos diferentes que "
+                "precisam ser lidos em sequência."
             )
         else:
-            combinacao = (
-                "As cartas destacam eixos diferentes; a combinação pede que você "
-                "considere como esses aspectos se influenciam dentro da mesma questão."
+            conexao = (
+                "Os textos da biblioteca não apresentam palavras-chave suficientes "
+                "para apontar um tema repetido; por isso, a síntese respeita os "
+                "significados individuais e a ordem das posições."
+            )
+
+        primeira = cartas[0].get("nome", "A primeira carta")
+        ultima = cartas[-1].get("nome", "A última carta")
+        if total == 3:
+            percurso = (
+                f"**{primeira}** apresenta a situação; a carta central mostra "
+                "o que interfere nela ou precisa ser considerado; e "
+                f"**{ultima}** encerra com a direção/conselho da tiragem."
+            )
+        else:
+            percurso = (
+                f"A sequência começa com **{primeira}**, desenvolve o contexto "
+                "e os obstáculos nas posições intermediárias e termina com "
+                f"**{ultima}**, que oferece o conselho final."
             )
 
         sintese = (
-            f"Para a pergunta **{pergunta_limpa}**, a sequência **{nomes}** deve ser "
-            f"entendida em conjunto. {combinacao} A primeira posição apresenta o "
-            "cenário, as posições intermediárias mostram influências e desafios, "
-            "e a última oferece uma direção de reflexão. A síntese considera os "
-            "significados individuais, as orientações e as relações entre as cartas; "
-            "não é uma previsão garantida."
+            f"**Leitura conjunta da pergunta: “{pergunta_limpa}”**\n"
+            f"As cartas **{nomes}** não devem ser interpretadas como respostas "
+            f"separadas. {conexao} {percurso}\n\n"
+            f"**O que a combinação acrescenta:** {resumo_combinado}"
         )
 
+    conselho_carta = texto_carta(cartas[-1]) if cartas else ""
     conselho = (
-        "Confronte a interpretação com os acontecimentos concretos. Considere "
-        "o que depende de você, respeite os limites das outras pessoas e use "
-        "a leitura como reflexão — não como certeza sobre o futuro."
+        f"**Conselho final:** retome o significado de "
+        f"**{cartas[-1].get('nome', 'última carta') if cartas else 'última carta'}** "
+        f"na posição final: {resumir(conselho_carta, 420)} "
+        "Use essa orientação como reflexão e compare-a com os fatos, "
+        "sem tratar a tiragem como certeza sobre decisões ou sentimentos de terceiros."
     )
     return leituras, sintese, conselho
 
