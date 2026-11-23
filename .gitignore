@@ -1,0 +1,17 @@
+# Segredos locais
+.env
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais
+venv
+.venv
+env
+
+# Ferramentas e caches
+.pytest_cache
+.mypy_cache
+.ruff_cache
