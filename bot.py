@@ -805,7 +805,9 @@ async def consultar_oraculo(
     quantidade: app_commands.Choice[int],
     com_orientacao: bool = True,
 ):
-    await interaction.response.defer(thinking=True)
+    # A resposta inicial é efêmera; todos os followups desta consulta
+    # permanecem visíveis somente para quem executou o comando.
+    await interaction.response.defer(thinking=True, ephemeral=True)
     numero_cartas = quantidade.value
     pergunta = pergunta.strip()
 
@@ -916,9 +918,11 @@ async def consultar_oraculo(
         embeds.append(fechamento)
 
         if arquivos_imagem:
-            await interaction.followup.send(embeds=embeds, files=arquivos_imagem)
+            await interaction.followup.send(
+                embeds=embeds, files=arquivos_imagem, ephemeral=True
+            )
         else:
-            await interaction.followup.send(embeds=embeds)
+            await interaction.followup.send(embeds=embeds, ephemeral=True)
 
     except Exception as erro:
         print(
