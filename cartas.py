@@ -2702,9 +2702,16 @@ def verificar_banco():
                 f"Campo ausente na carta {carta['nome']}: {campo}"
             )
 
-            assert carta[campo], (
-                f"Campo vazio na carta {carta['nome']}: {campo}"
-            )
+            valor = carta[campo]
+            # O numero 0 é válido para O Louco; não deve ser tratado como vazio.
+            if campo == "numero":
+                assert valor is not None and valor != "", (
+                    f"Campo vazio na carta {carta['nome']}: {campo}"
+                )
+            else:
+                assert valor, (
+                    f"Campo vazio na carta {carta['nome']}: {campo}"
+                )
 
     return True
 
