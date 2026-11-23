@@ -1,0 +1,6 @@
+# Exclusões reconhecidas pela DISCloud (nomes exatos)
+.git
+__pycache__
+venv
+.venv
+.pytest_cache
