@@ -427,8 +427,6 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
     a orientação e as relações entre as cartas. Não usa serviços externos.
     """
     pergunta_limpa = " ".join(str(pergunta).split()).strip()
-    pergunta_norm = normalizar_chave(pergunta_limpa)
-
     categorias = {
         "vínculos e reciprocidade": ("amor", "relacao", "relacion", "amizad", "parceria", "uniao", "reciprocidade", "familia", "acolhimento", "namor", "casal"),
         "comunicação e clareza": ("comunicacao", "conversa", "verdade", "clareza", "expressao", "mensagem", "escuta", "dialogo"),
@@ -464,7 +462,7 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
         if not texto:
             return "A biblioteca não possui um texto de significado para esta carta."
         # Preserva a explicação original da carta, selecionando até duas frases.
-        frases = re.split(r"(?<=[.!?])\\s+", texto)
+        frases = re.split(r"(?<=[.!?])\s+", texto)
         escolhidas = [frase.strip() for frase in frases if frase.strip()][:2]
         resumo = " ".join(escolhidas) if escolhidas else texto
         if len(resumo) > 620:
