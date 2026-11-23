@@ -660,6 +660,188 @@ bot = ArcanaBot()
 
 
 # ============================================================
+# BIBLIOTECA INTERATIVA
+# ============================================================
+
+CATEGORIAS_BIBLIOTECA = {
+    "maiores": ("Arcanos Maiores", "Arcano Maior", "✦"),
+    "copas": ("Copas", "Copas", "♥"),
+    "ouros": ("Ouros", "Ouros", "◆"),
+    "espadas": ("Espadas", "Espadas", "⚔"),
+    "paus": ("Paus", "Paus", "♣"),
+}
+
+
+def cartas_da_categoria(chave: str) -> list[dict]:
+    """Obtém cartas diretamente do catálogo original, sem duplicar dados."""
+    if chave not in CATEGORIAS_BIBLIOTECA:
+        chave = "maiores"
+    naipe = CATEGORIAS_BIBLIOTECA[chave][1]
+    return [
+        carta for carta in retornar_todas_as_cartas()
+        if normalizar_chave(carta.get("naipe", "")) == normalizar_chave(naipe)
+    ]
+
+
+def embed_categoria_biblioteca(chave: str) -> discord.Embed:
+    titulo, _, simbolo = CATEGORIAS_BIBLIOTECA[chave]
+    cartas = cartas_da_categoria(chave)
+    nomes = "\n".join(
+        f"`{indice + 1:02d}`  {carta.get('nome', 'Carta sem nome')}"
+        for indice, carta in enumerate(cartas)
+    )
+    embed = discord.Embed(
+        title=f"✦ ARCANA • Biblioteca • {titulo} {simbolo}",
+        description=(
+            "Explore os arcanos e selecione uma carta no menu abaixo.\n\n"
+            f"{nomes}"
+        ),
+        color=COR_NOTURNA,
+    )
+    embed.set_footer(
+        text=f"{len(cartas)} cartas nesta categoria • Selecione uma carta para abrir seus detalhes"
+    )
+    return embed
+
+
+def embed_detalhe_biblioteca(carta: dict) -> discord.Embed:
+    nome = str(carta.get("nome", "Carta sem nome"))
+    naipe = str(carta.get("naipe", ""))
+    normal = str(carta.get("normal", "Significado não cadastrado."))
+    invertida = str(carta.get("invertida", "Interpretação invertida não cadastrada."))
+    palavras = carta.get("keywords") or []
+    if isinstance(palavras, str):
+        palavras = [item.strip() for item in palavras.split(",") if item.strip()]
+    simbolismo = ", ".join(str(item) for item in palavras) or "Os símbolos desta carta convidam à contemplação."
+
+    embed = discord.Embed(
+        title=f"✧ {nome} ✧",
+        description=(
+            f"**{naipe}**\n\n"
+            "Uma carta do universo ARCANA. Explore seus significados e observe "
+            "como seus símbolos podem dialogar com diferentes momentos."
+        ),
+        color=COR_PRINCIPAL,
+    )
+    embed.add_field(name="☾ Significado geral", value=normal[:1024], inline=False)
+    embed.add_field(name="✦ Simbolismo", value=simbolismo[:1024], inline=False)
+    embed.add_field(name="↑ Interpretação normal", value=normal[:1024], inline=False)
+    embed.add_field(name="↓ Interpretação invertida", value=invertida[:1024], inline=False)
+    embed.set_footer(text="ARCANA • Biblioteca dos 78 arcanos")
+    return embed
+
+
+class BibliotecaCategoriaSelect(discord.ui.Select):
+    def __init__(self, categoria_atual: str):
+        opcoes = [
+            discord.SelectOption(
+                label=nome,
+                value=chave,
+                description=("22 cartas" if chave == "maiores" else "14 cartas"),
+                emoji=simbolo,
+                default=(chave == categoria_atual),
+            )
+            for chave, (nome, _, simbolo) in CATEGORIAS_BIBLIOTECA.items()
+        ]
+        super().__init__(
+            placeholder="Escolha uma categoria de arcanos...",
+            min_values=1,
+            max_values=1,
+            options=opcoes,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        categoria = self.values[0]
+        await interaction.response.edit_message(
+            embed=embed_categoria_biblioteca(categoria),
+            view=BibliotecaView(categoria),
+            attachments=[],
+        )
+
+
+class BibliotecaCartaSelect(discord.ui.Select):
+    def __init__(self, categoria: str):
+        cartas = cartas_da_categoria(categoria)
+        opcoes = [
+            discord.SelectOption(
+                label=str(carta.get("nome", "Carta sem nome"))[:100],
+                value=str(indice),
+                description=str(carta.get("naipe", ""))[:100],
+            )
+            for indice, carta in enumerate(cartas)
+        ]
+        super().__init__(
+            placeholder="Selecione uma carta para visualizar...",
+            min_values=1,
+            max_values=1,
+            options=opcoes,
+            row=1,
+        )
+        self.categoria = categoria
+
+    async def callback(self, interaction: discord.Interaction):
+        cartas = cartas_da_categoria(self.categoria)
+        carta = cartas[int(self.values[0])]
+        embed = embed_detalhe_biblioteca(carta)
+        codigo = codigo_imagem_carta(carta)
+        arquivos = await baixar_imagens_discord([codigo]) if codigo else {}
+        arquivo = arquivos.get(codigo) if codigo else None
+
+        if arquivo is not None:
+            embed.set_image(url=f"attachment://{arquivo.filename}")
+            await interaction.response.edit_message(
+                embed=embed,
+                view=BibliotecaView(self.categoria),
+                attachments=[arquivo],
+            )
+        else:
+            if codigo:
+                embed.set_image(url=f"{BASE_IMAGENS}{codigo}.jpg")
+            await interaction.response.edit_message(
+                embed=embed,
+                view=BibliotecaView(self.categoria),
+                attachments=[],
+            )
+
+
+class BibliotecaInicioButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(
+            label="Ver categorias",
+            emoji="🌙",
+            style=discord.ButtonStyle.secondary,
+            row=2,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=discord.Embed(
+                title="✦ ARCANA • Biblioteca dos 78 Arcanos ✦",
+                description=(
+                    "Escolha uma categoria no menu superior e depois selecione "
+                    "uma carta para conhecer seus significados, simbolismo e imagem.\n\n"
+                    "**22 Arcanos Maiores**\n"
+                    "**56 Arcanos Menores** • Copas, Ouros, Espadas e Paus"
+                ),
+                color=COR_NOTURNA,
+            ),
+            view=BibliotecaView(),
+            attachments=[],
+        )
+
+
+class BibliotecaView(discord.ui.View):
+    """Interface pública com controles renovados a cada interação."""
+
+    def __init__(self, categoria: str | None = None):
+        super().__init__(timeout=3600)
+        self.add_item(BibliotecaCategoriaSelect(categoria or "maiores"))
+        self.add_item(BibliotecaCartaSelect(categoria or "maiores"))
+        self.add_item(BibliotecaInicioButton())
+
+
+# ============================================================
 # COMANDO /PING
 # ============================================================
 
@@ -728,6 +910,12 @@ async def ajuda(interaction: discord.Interaction):
     )
 
     embed.add_field(
+        name="/biblioteca",
+        value="Explore os 78 arcanos por categoria e abra cada carta com imagem e interpretações.",
+        inline=False,
+    )
+
+    embed.add_field(
         name="/carta-do-dia",
         value="Revela a carta diária do ARCANA, igual para todo o servidor durante o dia.",
         inline=False,
@@ -785,6 +973,35 @@ async def sobre(interaction: discord.Interaction):
     embed.set_footer(text="ARCANA • Conheça os símbolos")
 
     await interaction.response.send_message(embed=embed)
+
+
+# ============================================================
+# COMANDO /BIBLIOTECA
+# ============================================================
+
+@bot.tree.command(
+    name="biblioteca",
+    description="Explore as 78 cartas de Tarot do ARCANA.",
+    guild=GUILD,
+)
+async def biblioteca(interaction: discord.Interaction):
+    """Abre a biblioteca pública e interativa do ARCANA."""
+    embed = discord.Embed(
+        title="✦ ARCANA • Biblioteca dos 78 Arcanos ✦",
+        description=(
+            "Bem-vindo à biblioteca do Tarot.\n\n"
+            "Escolha uma categoria no menu e selecione uma carta para abrir "
+            "sua imagem, significado geral, simbolismo e interpretações.\n\n"
+            "**22 Arcanos Maiores**\n"
+            "**56 Arcanos Menores** • Copas, Ouros, Espadas e Paus"
+        ),
+        color=COR_NOTURNA,
+    )
+    embed.set_footer(text="ARCANA • Explore os símbolos, uma carta por vez")
+    await interaction.response.send_message(
+        embed=embed,
+        view=BibliotecaView(),
+    )
 
 
 # ============================================================
