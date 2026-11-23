@@ -402,7 +402,7 @@ async def baixar_imagens_discord(codigos: list[str]) -> dict:
                             print(f"[IMAGEM] HTTP {resposta.status}: {url}")
                             return codigo, None
                         dados = await resposta.read()
-                        if not dados.startswith(b"\\xff\\xd8"):
+                        if not dados.startswith(b"\xff\xd8"):
                             print(f"[IMAGEM] Resposta não é JPEG válido: {url}")
                             return codigo, None
                         return codigo, discord.File(
@@ -889,6 +889,7 @@ async def consultar_oraculo(
                     inline=False,
                 )
 
+            embeds.append(card_embed)
 
         fechamento = discord.Embed(
             title="✧ Síntese da leitura",
