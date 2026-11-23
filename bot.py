@@ -4,6 +4,7 @@ import io
 import asyncio
 import unicodedata
 import aiohttp
+from dotenv import load_dotenv
 from collections.abc import Mapping
 from typing import Any
 
@@ -98,6 +99,7 @@ def interpretar_tiragem(pergunta, cartas_sorteadas):
 # CONFIGURAÇÕES
 # ============================================================
 
+load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
 GUILD_ID = 1573952675240874136
 
@@ -1313,7 +1315,7 @@ async def tratar_erro_comando(
 if not TOKEN:
     raise RuntimeError(
         "A variável de ambiente DISCORD_TOKEN não foi encontrada. "
-        "Configure o token nos Secrets do GitHub Codespaces."
+        "Configure DISCORD_TOKEN no arquivo .env ou nas variáveis de ambiente da hospedagem."
     )
 
 bot.run(TOKEN)
