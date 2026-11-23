@@ -1089,16 +1089,18 @@ async def carta_do_dia(interaction: discord.Interaction):
         text="ARCANA • A carta é definida pela data de Brasília e muda à meia-noite."
     )
 
+    # Responde imediatamente para evitar que o download da imagem expire a interação.
+    await interaction.response.defer()
     arquivos = await baixar_imagens_discord([codigo]) if codigo else {}
     arquivo = arquivos.get(codigo) if codigo else None
     if arquivo is not None:
         embed.set_image(url=f"attachment://{arquivo.filename}")
-        await interaction.response.send_message(embed=embed, file=arquivo)
+        await interaction.followup.send(embed=embed, file=arquivo)
     else:
         # Mantém uma imagem incorporada como alternativa caso o download falhe.
         if codigo:
             embed.set_image(url=f"{BASE_IMAGENS}{codigo}.jpg")
-        await interaction.response.send_message(embed=embed)
+        await interaction.followup.send(embed=embed)
 
 
 # ============================================================
