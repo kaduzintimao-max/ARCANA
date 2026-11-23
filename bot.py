@@ -668,11 +668,11 @@ bot = ArcanaBot()
 # ============================================================
 
 CATEGORIAS_BIBLIOTECA = {
-    "maiores": ("Arcanos Maiores", "Arcano Maior", "✦"),
-    "copas": ("Copas", "Copas", "♥"),
-    "ouros": ("Ouros", "Ouros", "◆"),
-    "espadas": ("Espadas", "Espadas", "⚔"),
-    "paus": ("Paus", "Paus", "♣"),
+    "maiores": ("Arcanos Maiores", "Arcano Maior", "🌟"),
+    "copas": ("Copas", "Copas", "❤️"),
+    "ouros": ("Ouros", "Ouros", "🪙"),
+    "espadas": ("Espadas", "Espadas", "⚔️"),
+    "paus": ("Paus", "Paus", "🍀"),
 }
 
 
@@ -787,6 +787,8 @@ class BibliotecaCartaSelect(discord.ui.Select):
         self.categoria = categoria
 
     async def callback(self, interaction: discord.Interaction):
+        # Reconhece a interação imediatamente; o download da imagem pode demorar.
+        await interaction.response.defer()
         cartas = cartas_da_categoria(self.categoria)
         carta = cartas[int(self.values[0])]
         embed = embed_detalhe_biblioteca(carta)
@@ -796,7 +798,7 @@ class BibliotecaCartaSelect(discord.ui.Select):
 
         if arquivo is not None:
             embed.set_image(url=f"attachment://{arquivo.filename}")
-            await interaction.response.edit_message(
+            await interaction.edit_original_response(
                 embed=embed,
                 view=BibliotecaView(self.categoria),
                 attachments=[arquivo],
@@ -804,7 +806,7 @@ class BibliotecaCartaSelect(discord.ui.Select):
         else:
             if codigo:
                 embed.set_image(url=f"{BASE_IMAGENS}{codigo}.jpg")
-            await interaction.response.edit_message(
+            await interaction.edit_original_response(
                 embed=embed,
                 view=BibliotecaView(self.categoria),
                 attachments=[],
