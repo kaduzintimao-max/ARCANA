@@ -636,6 +636,10 @@ class ArcanaBot(commands.Bot):
         try:
             validar_catalogo_imagens()
             print("[ARCANA] Banco validado: 78 cartas e 78 códigos de imagem únicos.")
+            # Registra as cinco variantes persistentes para que os menus da
+            # biblioteca continuem funcionando mesmo após reiniciar o bot.
+            for categoria in CATEGORIAS_BIBLIOTECA:
+                self.add_view(BibliotecaView(categoria))
             comandos = await self.tree.sync(guild=GUILD)
 
             print(
@@ -749,6 +753,7 @@ class BibliotecaCategoriaSelect(discord.ui.Select):
             max_values=1,
             options=opcoes,
             row=0,
+            custom_id=f"arcana:biblioteca:categoria:{categoria_atual}",
         )
 
     async def callback(self, interaction: discord.Interaction):
@@ -777,6 +782,7 @@ class BibliotecaCartaSelect(discord.ui.Select):
             max_values=1,
             options=opcoes,
             row=1,
+            custom_id=f"arcana:biblioteca:carta:{categoria}",
         )
         self.categoria = categoria
 
@@ -806,12 +812,13 @@ class BibliotecaCartaSelect(discord.ui.Select):
 
 
 class BibliotecaInicioButton(discord.ui.Button):
-    def __init__(self):
+    def __init__(self, categoria: str):
         super().__init__(
             label="Ver categorias",
             emoji="🌙",
             style=discord.ButtonStyle.secondary,
             row=2,
+            custom_id=f"arcana:biblioteca:inicio:{categoria}",
         )
 
     async def callback(self, interaction: discord.Interaction):
@@ -835,10 +842,11 @@ class BibliotecaView(discord.ui.View):
     """Interface pública com controles renovados a cada interação."""
 
     def __init__(self, categoria: str | None = None):
-        super().__init__(timeout=3600)
-        self.add_item(BibliotecaCategoriaSelect(categoria or "maiores"))
-        self.add_item(BibliotecaCartaSelect(categoria or "maiores"))
-        self.add_item(BibliotecaInicioButton())
+        chave = categoria or "maiores"
+        super().__init__(timeout=None)
+        self.add_item(BibliotecaCategoriaSelect(chave))
+        self.add_item(BibliotecaCartaSelect(chave))
+        self.add_item(BibliotecaInicioButton(chave))
 
 
 # ============================================================
