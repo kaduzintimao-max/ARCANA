@@ -423,34 +423,21 @@ async def baixar_imagens_discord(codigos: list[str]) -> dict:
 
 def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
     """
-    Interpreta as cartas dentro da pergunta e da posição da tiragem.
-    Usa os dados locais (palavras-chave, orientação e sequência), sem IA externa.
+    Combina o significado completo da biblioteca com a pergunta, a posição,
+    a orientação e as relações entre as cartas. Não usa serviços externos.
     """
-    pergunta_limpa = " ".join(pergunta.split())
+    pergunta_limpa = " ".join(str(pergunta).split()).strip()
     pergunta_norm = normalizar_chave(pergunta_limpa)
 
-    if any(t in pergunta_norm for t in ("amor", "namor", "relacion", "crush", "paix", "sentimental", "amizad", "casal")):
-        contexto = "a relação afetiva ou vínculo mencionado"
-    elif any(t in pergunta_norm for t in ("estud", "prova", "escola", "faculdade", "curso", "trabalh", "emprego", "carreira", "dinheiro", "finance")):
-        contexto = "a situação de estudos, trabalho ou organização financeira mencionada"
-    elif any(t in pergunta_norm for t in ("famil", "pais", "mae", "pai", "casa", "irma", "irmao")):
-        contexto = "a convivência familiar descrita"
-    elif any(t in pergunta_norm for t in ("decid", "escolh", "devo", "valeapena", "caminho", "futuro", "mudanc")):
-        contexto = "a escolha ou mudança que está sendo considerada"
-    elif any(t in pergunta_norm for t in ("medo", "ansied", "trist", "sent", "emoc", "confus", "insegur", "feliz")):
-        contexto = "a experiência emocional descrita"
-    else:
-        contexto = "a situação específica apresentada na pergunta"
-
     categorias = {
-        "vínculos e reciprocidade": ("amor", "relacao", "relacion", "amizad", "parceria", "uniao", "reciprocidade", "familia", "acolhimento"),
-        "comunicação e clareza": ("comunicacao", "conversa", "verdade", "clareza", "expressao", "mensagem", "escuta"),
+        "vínculos e reciprocidade": ("amor", "relacao", "relacion", "amizad", "parceria", "uniao", "reciprocidade", "familia", "acolhimento", "namor", "casal"),
+        "comunicação e clareza": ("comunicacao", "conversa", "verdade", "clareza", "expressao", "mensagem", "escuta", "dialogo"),
         "ação e iniciativa": ("acao", "iniciativa", "coragem", "movimento", "lideranca", "criatividade", "manifestacao"),
         "equilíbrio e limites": ("equilibrio", "limite", "moderacao", "justica", "controle", "harmonia", "autocontrole"),
         "mudança e transformação": ("mudanca", "transformacao", "fim", "recomeco", "renovacao", "transicao", "libertacao"),
         "segurança e estabilidade": ("seguranca", "estabilidade", "estrutura", "planejamento", "responsabilidade", "constancia", "confianca"),
         "crescimento e aprendizado": ("crescimento", "aprendizado", "estudo", "dedicacao", "desenvolvimento", "experiencia", "aperfeicoamento"),
-        "emoções e intuição": ("emocao", "intuicao", "sensibilidade", "sentimento", "sonho", "subconsciente", "esperanca"),
+        "emoções e intuição": ("emocao", "intuicao", "sensibilidade", "sentimento", "sonho", "subconsciente", "esperanca", "medo"),
         "conflito e resistência": ("conflito", "desafio", "tensao", "obstaculo", "resistencia", "competicao", "defesa"),
         "autonomia e reconhecimento": ("independencia", "autonomia", "reconhecimento", "valor", "sucesso", "realizacao", "prosperidade"),
     }
@@ -459,7 +446,7 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
         valores = carta.get("keywords", [])
         if isinstance(valores, str):
             valores = [p.strip() for p in valores.split(",")]
-        return [str(p).strip() for p in valores if str(p).strip()][:6]
+        return [str(p).strip() for p in valores if str(p).strip()][:8]
 
     def categorias_da(carta):
         texto = normalizar_chave(" ".join(palavras_da(carta)))
@@ -472,6 +459,18 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
         orientacao = normalizar_chave(carta.get("orientacao", ""))
         return "invert" in orientacao or "revers" in orientacao
 
+    def significado_base(carta):
+        texto = " ".join(str(carta.get("significado", "")).split()).strip()
+        if not texto:
+            return "A biblioteca não possui um texto de significado para esta carta."
+        # Preserva a explicação original da carta, selecionando até duas frases.
+        frases = re.split(r"(?<=[.!?])\\s+", texto)
+        escolhidas = [frase.strip() for frase in frases if frase.strip()][:2]
+        resumo = " ".join(escolhidas) if escolhidas else texto
+        if len(resumo) > 620:
+            resumo = resumo[:617].rsplit(" ", 1)[0] + "..."
+        return resumo
+
     total = len(cartas)
     if total == 1:
         papeis = ["tema central"]
@@ -482,72 +481,81 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
 
     leituras = []
     for i, carta in enumerate(cartas):
-        termos = palavras_da(carta)
-        termos_txt = ", ".join(termos) if termos else "os símbolos desta carta"
         papel = papeis[i]
-        invertida_agora = invertida(carta)
+        termos = palavras_da(carta)
+        base = significado_base(carta)
+        termos_txt = ", ".join(termos) if termos else "os símbolos apresentados"
+        categorias_carta = categorias_da(carta)
 
         if papel in ("situação", "situação atual", "contexto", "tema central"):
-            funcao = (
-                f"No contexto de {contexto}, esta carta coloca em primeiro plano "
-                f"{termos_txt}. Observe onde esses temas já aparecem nos fatos "
-                "e nas atitudes envolvidos na pergunta."
+            aplicacao = (
+                f"Considerando a sua pergunta — **{pergunta_limpa}** —, "
+                f"esta carta representa o cenário inicial. O significado de "
+                f"{carta['nome']} destaca {termos_txt}; pense em como isso aparece "
+                "na situação que você descreveu, sem presumir fatos que não foram informados."
             )
         elif papel in ("desafio ou influência", "obstáculo"):
-            funcao = (
-                f"Em relação a {contexto}, {termos_txt} apontam o ponto que merece "
-                "mais atenção: pode ser uma dificuldade, uma expectativa ou um padrão "
-                "que está interferindo no andamento da situação."
+            aplicacao = (
+                f"Na pergunta **{pergunta_limpa}**, esta carta ocupa a posição de "
+                f"{papel}. Portanto, o significado de {carta['nome']} aponta um aspecto "
+                f"que pode dificultar ou influenciar a situação: {termos_txt}. "
+                "Observe se esse padrão realmente está presente nos acontecimentos."
             )
         elif papel == "caminho possível":
-            funcao = (
-                f"Para lidar com {contexto}, {termos_txt} sugerem uma possibilidade "
-                "de abordagem. Considere isso como alternativa a avaliar, não como "
-                "resultado garantido."
+            aplicacao = (
+                f"Em relação à pergunta **{pergunta_limpa}**, esta carta sugere "
+                f"uma possibilidade de ação ligada a {termos_txt}. Ela apresenta "
+                "um caminho para considerar, não uma garantia de resultado."
             )
         else:
-            funcao = (
-                f"Como conselho para {contexto}, {termos_txt} indicam qual atitude "
-                "ou qualidade vale desenvolver conscientemente nesta situação."
+            aplicacao = (
+                f"Como conselho para a pergunta **{pergunta_limpa}**, "
+                f"{carta['nome']} convida a trabalhar conscientemente "
+                f"os aspectos de {termos_txt}. A orientação é refletir sobre "
+                "como aplicar esse aprendizado na situação real."
             )
 
-        if invertida_agora:
-            leitura_orientacao = (
-                " A carta saiu invertida: seus temas podem estar bloqueados, exagerados, "
-                "internalizados ou sendo expressos de modo pouco saudável. A leitura pede "
-                "revisão, não uma conclusão negativa automática."
+        if invertida(carta):
+            orientacao = (
+                " **Orientação invertida:** o significado invertido da biblioteca "
+                "é a base desta leitura. Seus temas podem estar bloqueados, em excesso "
+                "ou precisando de revisão; isso não significa automaticamente um resultado ruim."
             )
         else:
-            leitura_orientacao = (
-                " A carta saiu normal: seus temas aparecem como recursos disponíveis "
-                "ou aspectos que podem ser desenvolvidos com intenção."
+            orientacao = (
+                " **Orientação normal:** o significado normal da biblioteca é a base "
+                "desta leitura, destacando recursos, movimentos ou qualidades que podem "
+                "ser reconhecidos e desenvolvidos."
             )
 
         if i == 0:
-            ligacao = " Ela abre a narrativa e estabelece o primeiro foco da tiragem."
+            relacao = " Esta carta abre a tiragem e estabelece o primeiro ponto da narrativa."
         else:
-            comuns = categorias_da(cartas[i - 1]) & categorias_da(carta)
+            anteriores = categorias_da(cartas[i - 1])
+            comuns = categorias_carta & anteriores
             if comuns:
-                ligacao = (
-                    " Ela se conecta à carta anterior pelo eixo de "
-                    + ", ".join(sorted(comuns))
-                    + ", reforçando esse assunto ao longo da leitura."
+                relacao = (
+                    f" **Ligação com {cartas[i - 1]['nome']}:** as duas cartas compartilham "
+                    f"os temas de {', '.join(sorted(comuns))}. A repetição reforça esse "
+                    "assunto como parte importante da pergunta."
                 )
-            elif invertida(cartas[i - 1]) != invertida_agora:
-                ligacao = (
-                    " Em contraste com a carta anterior, a mudança de orientação "
-                    "sugere uma passagem entre algo que flui e algo que encontra "
-                    "resistência, ou o inverso."
+            elif invertida(cartas[i - 1]) != invertida(carta):
+                relacao = (
+                    f" **Ligação com {cartas[i - 1]['nome']}:** existe um contraste "
+                    "entre as orientações. A combinação pode representar tensão entre "
+                    "um recurso disponível e algo que precisa ser revisto."
                 )
             else:
-                ligacao = (
-                    " Ela acrescenta um ângulo diferente ao que veio antes, "
-                    "fazendo a leitura avançar em vez de repetir a mesma mensagem."
+                relacao = (
+                    f" **Ligação com {cartas[i - 1]['nome']}:** esta carta acrescenta "
+                    "outro aspecto à leitura. Considere como os dois significados "
+                    "se complementam dentro da pergunta."
                 )
 
         leituras.append(
             f"**{papel.capitalize()} — {carta['nome']}**\n"
-            f"{funcao}{leitura_orientacao}{ligacao}"
+            f"**Significado da biblioteca:** {base}\n\n"
+            f"**Aplicação à sua pergunta:** {aplicacao}{orientacao}{relacao}"
         )
 
     contagem = {}
@@ -555,39 +563,41 @@ def gerar_interpretacao_contextual(pergunta: str, cartas: list, posicoes: list):
         for categoria in categorias_da(carta):
             contagem[categoria] = contagem.get(categoria, 0) + 1
     temas_repetidos = [nome for nome, qtd in contagem.items() if qtd >= 2]
-
     nomes = " → ".join(carta["nome"] for carta in cartas)
+
     if len(cartas) == 1:
         sintese = (
-            f"A carta **{nomes}** concentra a reflexão sobre {contexto}. "
-            "Compare os temas destacados com o que você sabe da situação e "
-            "observe qual deles oferece a pergunta mais útil para pensar no próximo passo."
+            f"A carta **{nomes}** é o eixo simbólico da pergunta "
+            f"**{pergunta_limpa}**. O significado original e sua orientação "
+            "foram aplicados ao tema apresentado; use essa leitura para refletir "
+            "sobre o que os fatos confirmam e qual atitude está ao seu alcance."
         )
     else:
         if temas_repetidos:
             eixo = ", ".join(sorted(temas_repetidos))
-            leitura_eixo = (
-                f"Um tema se repete na combinação: **{eixo}**. "
-                "Isso funciona como fio condutor da tiragem."
+            combinacao = (
+                f"Os temas que mais se repetem são **{eixo}**, funcionando como "
+                "fio condutor da combinação."
             )
         else:
-            leitura_eixo = (
-                "As cartas não repetem um único eixo simbólico; a combinação "
-                "parece pedir que você considere aspectos diferentes da mesma questão."
+            combinacao = (
+                "As cartas destacam eixos diferentes; a combinação pede que você "
+                "considere como esses aspectos se influenciam dentro da mesma questão."
             )
+
         sintese = (
-            f"A sequência **{nomes}** conta uma história sobre {contexto}. "
-            f"{leitura_eixo} A primeira posição apresenta o cenário, as posições "
-            "intermediárias mostram influências e tensões, e a última reúne uma "
-            "possibilidade de atitude. A conclusão não é uma previsão: é uma leitura "
-            "do conjunto dos símbolos em relação à pergunta feita."
+            f"Para a pergunta **{pergunta_limpa}**, a sequência **{nomes}** deve ser "
+            f"entendida em conjunto. {combinacao} A primeira posição apresenta o "
+            "cenário, as posições intermediárias mostram influências e desafios, "
+            "e a última oferece uma direção de reflexão. A síntese considera os "
+            "significados individuais, as orientações e as relações entre as cartas; "
+            "não é uma previsão garantida."
         )
 
     conselho = (
-        "Use a leitura para organizar suas ideias, confronte cada ponto com fatos "
-        "e atitudes observáveis e escolha apenas o que fizer sentido para sua realidade. "
-        "As cartas não determinam o comportamento de outras pessoas nem substituem "
-        "uma decisão consciente."
+        "Confronte a interpretação com os acontecimentos concretos. Considere "
+        "o que depende de você, respeite os limites das outras pessoas e use "
+        "a leitura como reflexão — não como certeza sobre o futuro."
     )
     return leituras, sintese, conselho
 
