@@ -1132,9 +1132,34 @@ async def consultar_oraculo(
     quantidade: app_commands.Choice[int],
     com_orientacao: bool = True,
 ):
-    # A resposta inicial é efêmera; todos os followups desta consulta
-    # permanecem visíveis somente para quem executou o comando.
-    await interaction.response.defer(thinking=True, ephemeral=True)
+    # Reconhece a interação imediatamente, antes de qualquer processamento.
+    # Se o Discord já tiver expirado/rejeitado o token, registra o diagnóstico
+    # e encerra sem tentar enviar uma segunda resposta inválida.
+    idade_interacao = (
+        discord.utils.utcnow() - interaction.created_at
+    ).total_seconds()
+    try:
+        await interaction.response.defer(thinking=True, ephemeral=True)
+        print(
+            f"[ORACULO] Interação reconhecida; ID={interaction.id}; "
+            f"idade={idade_interacao:.2f}s."
+        )
+    except discord.NotFound as erro:
+        print(
+            "[ORACULO] Discord rejeitou a interação antes do defer. "
+            f"ID={interaction.id}; idade={idade_interacao:.2f}s; "
+            f"expirada={interaction.is_expired()}; erro={erro}. "
+            "Verifique atraso no recebimento/event loop e se há outra "
+            "instância usando o mesmo token."
+        )
+        return
+    except discord.HTTPException as erro:
+        print(
+            "[ORACULO] Falha HTTP ao reconhecer a interação. "
+            f"ID={interaction.id}; idade={idade_interacao:.2f}s; erro={erro}"
+        )
+        return
+
     numero_cartas = quantidade.value
     pergunta = pergunta.strip()
 
