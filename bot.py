@@ -1269,12 +1269,26 @@ async def consultar_oraculo(
         fechamento.set_footer(text="ARCANA • Que a reflexão ilumine seu caminho")
         embeds.append(fechamento)
 
-        if arquivos_imagem:
-            await interaction.followup.send(
-                embeds=embeds, files=arquivos_imagem, ephemeral=True
-            )
-        else:
-            await interaction.followup.send(embeds=embeds, ephemeral=True)
+        # O Discord limita cada mensagem a 6.000 caracteres somados em embeds.
+        # Envia cada embed separadamente para que a tiragem completa não ultrapasse
+        # esse limite agregado. Cada carta recebe seu próprio anexo de imagem.
+        await interaction.followup.send(embed=abertura, ephemeral=True)
+
+        for indice, card_embed in enumerate(embeds[1:-1]):
+            arquivo = imagens.get(codigos[indice])
+            if arquivo is not None:
+                await interaction.followup.send(
+                    embed=card_embed,
+                    file=arquivo,
+                    ephemeral=True,
+                )
+            else:
+                await interaction.followup.send(
+                    embed=card_embed,
+                    ephemeral=True,
+                )
+
+        await interaction.followup.send(embed=fechamento, ephemeral=True)
 
     except Exception as erro:
         print(
